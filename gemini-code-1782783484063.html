@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>🔒 ভয়েস-কানেক্ট: সুরক্ষিত অডিও কল</title>
+    
+    <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/simple-peer/9.11.1/simplepeer.min.js"></script>
+
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        body {
+            background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            color: #f8fafc;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 40px 30px;
+            border-radius: 24px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+            width: 100%;
+            max-width: 420px;
+            text-align: center;
+        }
+
+        .logo-area h1 {
+            font-size: 28px;
+            color: #38bdf8;
+            margin-top: 10px;
+        }
+
+        .logo-area p {
+            font-size: 13px;
+            color: #94a3b8;
+            margin-bottom: 25px;
+        }
+
+        .pulse-icon {
+            font-size: 40px;
+            background: rgba(56, 189, 248, 0.1);
+            width: 80px;
+            height: 80px;
+            line-height: 80px;
+            border-radius: 50%;
+            margin: 0 auto;
+            animation: pulse 2s infinite;
+        }
+
+        @keyframes pulse {
+            0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.4); }
+            70% { box-shadow: 0 0 0 15px rgba(56, 189, 248, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); }
+        }
+
+        .status-box {
+            background: #0f172a;
+            padding: 12px;
+            border-radius: 12px;
+            font-size: 14px;
+            margin-bottom: 20px;
+            border: 1px solid #334155;
+        }
+        .status-box strong {
+            color: #10b981;
+            display: block;
+            margin-top: 4px;
+            word-break: break-all;
+        }
+
+        .input-group {
+            text-align: left;
+            margin-bottom: 18px;
+        }
+
+        .input-group label {
+            font-size: 12px;
+            color: #cbd5e1;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 6px;
+            display: block;
+        }
+
+        input {
+            width: 100%;
+            padding: 14px;
+            background: #1e293b;
+            border: 1px solid #475569;
+            color: #fff;
+            border-radius: 12px;
+            outline: none;
+            font-size: 15px;
+            transition: 0.3s;
+        }
+
+        input:focus {
+            border-color: #38bdf8;
+            box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
+        }
+
+        .btn {
+            width: 100%;
+            padding: 14px;
+            border: none;
+            border-radius: 12px;
+            font-size: 16px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.2s;
+        }
+
+        .btn-call {
+            background: #38bdf8;
+            color: #0f172a;
+        }
+        .btn-call:hover { background: #0ea5e9; }
+
+        .btn-hangup {
+            background: #ef4444;
+            color: white;
+            display: none;
+        }
+        .btn-hangup:hover { background: #dc2626; }
+
+        .call-status-msg {
+            margin-top: 15px;
+            font-size: 14px;
+            color: #e2e8f0;
+            font-style: italic;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <div class="logo-area">
+            <div class="pulse-icon">🎙️</div>
+            <h1>VoiceConnect</h1>
+            <p>End-to-End Encrypted Audio Chat</p>
+        </div>
+
+        <div class="status-box">
+            <span>আপনার আইডি:</span>
+            <strong id="myId">কানেক্ট হচ্ছে...</strong>
+        </div>
+
+        <div class="input-group">
+            <label for="secureCode">🔐 একটি ইউনিক সিক্রেট কোড সেট করুন:</label>
+            <input type="text" id="secureCode" placeholder="উদা: 998877 (দুজনের কোড এক হতে হবে)">
+        </div>
+
+        <div class="input-group">
+            <label for="idToCall">📞 বন্ধুর আইডি দিন:</label>
+            <input type="text" id="idToCall" placeholder="বন্ধুর স্ক্রিনে দেখানো আইডিটি দিন">
+        </div>
+
+        <div class="button-area">
+            <button id="btnCall" class="btn btn-call" onclick="startAudioCall()">📞 কল করুন</button>
+            <button id="btnHangup" class="btn btn-hangup" onclick="endCall()">🛑 কল কেটে দিন</button>
+        </div>
+
+        <div id="callStatus" class="call-status-msg"></div>
+        
+        <audio id="remoteAudio" autoplay playsinline></audio>
+    </div>
+
+    <script>
+        // ⚠️ টেস্ট করার পর আপনার ক্লাউড সার্ভার লিংকটি এখানে বসিয়ে দেবেন (যেমন: https://your-app.onrender.com)
+        const socket = io("http://localhost:5000"); 
+
+        let myStream;
+        let peer;
+        let myId = "";
+
+        const myIdText = document.getElementById("myId");
+        const secureCodeInput = document.getElementById("secureCode");
+        const idToCallInput = document.getElementById("idToCall");
+        const btnCall = document.getElementById("btnCall");
+        const btnHangup = document.getElementById("btnHangup");
+        const callStatus = document.getElementById("callStatus");
+        const remoteAudio = document.getElementById("remoteAudio");
+
+        // শুধু অডিও (মাইক্রোফোন) পারমিশন নেওয়া
+        navigator.mediaDevices.getUserMedia({ video: false, audio: true })
+            .then((stream) => {
+                myStream = stream;
+                callStatus.innerText = "🎤 মাইক্রোফোন রেডি।";
+            }).catch(err => {
+                callStatus.innerText = "❌ মাইক্রোফোন পারমিশন দিন!";
+            });
+
+        // সার্ভার থেকে নিজের আইডি রিসিভ করা
+        socket.on("me", (id) => {
+            myId = id;
+            myIdText.innerText = id;
+        });
+
+        // কল শুরু করা (Peer 1)
+        function startAudioCall() {
+            const idToCall = idToCallInput.value;
+            const secureCode = secureCodeInput.value;
+
+            if(!secureCode) return alert("দয়া করে একটি সিক্রেট কোড সেট করুন!");
+            if(!idToCall) return alert("বন্ধুর আইডি দিন!");
+
+            callStatus.innerText = "🔔 কল যাচ্ছে...";
+
+            peer = new SimplePeer({ initiator: true, trickle: false, stream: myStream });
+
+            peer.on("signal", (data) => {
+                socket.emit("callUser", {
+                    userToCall: idToCall,
+                    signalData: data,
+                    from: myId,
+                    secretCode: secureCode // ইউনিক নাম্বারটি সার্ভারের মাধ্যমে পাঠানো হচ্ছে
+                });
+            });
+
+            peer.on("stream", (stream) => {
+                remoteAudio.srcObject = stream;
+            });
+
+            socket.on("callAccepted", (signal) => {
+                peer.signal(signal);
+                uiInCall();
+            });
+        }
+
+        // ইনকামিং কল হ্যান্ডেল করা (Peer 2)
+        socket.on("callUser", (data) => {
+            const mySecureCode = secureCodeInput.value;
+
+            // 🔒 সিক্রেট কোড বা নাম্বার ম্যাচিং লজিক
+            if (!mySecureCode || mySecureCode !== data.secretCode) {
+                console.log("কোড বা ইউনিক নাম্বার মিলেনি, তাই কল ব্লক করা হয়েছে।");
+                return; 
+            }
+
+            // ইউনিক নাম্বার মিললে কল রিসিভ করার কনফার্মেশন দেখাবে
+            if (confirm(`আইডি: ${data.from} থেকে কল আসছে এবং ইউনিক নাম্বার মিলেছে! রিসিভ করবেন?`)) {
+                peer = new SimplePeer({ initiator: false, trickle: false, stream: myStream });
+                
+                peer.on("signal", (signalData) => {
+                    socket.emit("answerCall", { signal: signalData, to: data.from });
+                });
+
+                peer.on("stream", (stream) => {
+                    remoteAudio.srcObject = stream;
+                });
+
+                peer.signal(data.signal);
+                uiInCall();
+            }
+        });
+
+        socket.on("callEnded", () => {
+            endCall();
+        });
+
+        function endCall() {
+            if(peer) peer.destroy();
+            window.location.reload();
+        }
+
+        function uiInCall() {
+            btnCall.style.display = "none";
+            btnHangup.style.display = "block";
+            callStatus.innerText = "🗣️ কথা বলুন (সুরক্ষিত কানেকশন)";
+        }
+    </script>
+</body>
+</html>
